@@ -16,7 +16,7 @@ import {
   Shield
 } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
-import { useWaaP, useWaaPWallets } from '@/lib/contexts/WaaPProvider'
+import { usePrivy, useWallets } from '@privy-io/react-auth'
 import { createPortal } from 'react-dom'
 import { useSmartAccount } from '@/lib/contexts/ZeroDevSmartWalletProvider'
 import { identifyEmbeddedWallet } from '@/lib/wallet-utils'
@@ -31,14 +31,14 @@ export function Topbar() {
     setTheme
   } = useUIStore()
   
-  // WaaP authentication hooks (replaces Privy)
-  const { ready, authenticated, user, login, logout } = useWaaP()
-  const { wallets } = useWaaPWallets()
+  // Privy authentication hooks
+  const { ready, authenticated, user, login, logout } = usePrivy()
+  const { wallets } = useWallets()
   
   // ZeroDev smart wallet hook
   const { smartAccountAddress, isInitializing } = useSmartAccount()
   
-  // Get EOA (embedded wallet from WaaP)
+  // Get EOA (embedded wallet from Privy)
   const embeddedWallet = identifyEmbeddedWallet(wallets)
   const eoaAddress = embeddedWallet?.address
   
@@ -343,7 +343,7 @@ export function Topbar() {
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-muted-foreground flex items-center space-x-2">
                             <Wallet className="w-4 h-4" />
-                            <span>EOA (WaaP):</span>
+                            <span>EOA (Privy):</span>
                           </span>
                           <button
                             onClick={() => handleCopyAddress(eoaAddress, 'eoa')}
@@ -430,10 +430,10 @@ export function Topbar() {
             >
               <Wallet className="w-3 h-3 sm:w-4 sm:h-4 flex-shrink-0" />
               <span className="font-medium hidden sm:inline">
-                {ready ? 'Inicia Sesión' : 'Cargando...'}
+                {ready ? 'Conectar Wallet' : 'Cargando...'}
               </span>
               <span className="font-medium sm:hidden">
-                {ready ? 'Inicia' : '...'}
+                {ready ? 'Conectar' : '...'}
               </span>
             </button>
           )}

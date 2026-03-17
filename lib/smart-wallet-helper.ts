@@ -1,24 +1,33 @@
-import type { WaaPWallet } from './wallet-utils'
+import type { ConnectedWallet } from '@privy-io/react-auth'
 
 /**
  * Helper functions for smart wallet creation and management
- * With WaaP + ZeroDev Kernel, smart wallets are created by ZeroDev using the WaaP EOA as signer
+ * With Kernel/ZeroDev, smart wallets are created lazily on first transaction
  */
 
 /**
  * Attempts to get or create the smart wallet address.
- * With WaaP + ZeroDev Kernel, the smart wallet address can be calculated/predicted
+ * With Kernel/ZeroDev, the smart wallet address can be calculated/predicted
  * even before the contract is deployed.
  * 
- * @param waapWallet - The WaaP wallet (EOA) that will sign for the smart wallet
+ * @param embeddedWallet - The embedded wallet (EOA) that will sign for the smart wallet
  * @returns The predicted smart wallet address, or null if not available
  */
-export async function getSmartWalletAddress(waapWallet: WaaPWallet): Promise<string | null> {
+export async function getSmartWalletAddress(embeddedWallet: ConnectedWallet): Promise<string | null> {
   try {
-    // With WaaP + ZeroDev Kernel, the smart wallet address is deterministic
-    // based on the WaaP EOA address and index (0 by default)
-    // For now, return null - the smart wallet address is managed by ZeroDevSmartWalletProvider
-    console.log('ℹ️ Smart wallet address is managed by ZeroDevSmartWalletProvider')
+    // With Kernel/ZeroDev, we can get the smart wallet address from the provider
+    // even before it's deployed. The address is deterministic based on the EOA.
+    const provider = await embeddedWallet.getEthereumProvider()
+    if (!provider) {
+      return null
+    }
+
+    // Try to get the smart wallet address from Privy's provider
+    // This might be available through the provider's methods
+    // Note: This is provider-specific and may vary
+    
+    // For now, we'll need to wait for the smart wallet to be created
+    // or trigger its creation with a dummy transaction
     return null
   } catch (error) {
     console.error('Error getting smart wallet address:', error)
@@ -28,19 +37,28 @@ export async function getSmartWalletAddress(waapWallet: WaaPWallet): Promise<str
 
 /**
  * Triggers smart wallet creation by attempting a dummy transaction.
- * This will cause ZeroDev Kernel to deploy the smart wallet contract.
+ * This will cause Kernel/ZeroDev to deploy the smart wallet contract.
  * 
  * WARNING: This will cost gas (or use paymaster if configured).
  * Only use if you need the smart wallet address immediately.
  * 
- * @param waapWallet - The WaaP wallet to use
+ * @param embeddedWallet - The embedded wallet to use
  * @returns The smart wallet address after creation, or null if failed
  */
-export async function triggerSmartWalletCreation(waapWallet: WaaPWallet): Promise<string | null> {
+export async function triggerSmartWalletCreation(embeddedWallet: ConnectedWallet): Promise<string | null> {
   try {
-    // With WaaP + ZeroDev, smart wallet creation is handled by ZeroDevSmartWalletProvider
-    // The smart wallet will be deployed automatically on first transaction
-    console.log('ℹ️ Smart wallet will be created on first transaction via ZeroDev')
+    const provider = await embeddedWallet.getEthereumProvider()
+    if (!provider) {
+      return null
+    }
+
+    // Attempt a zero-value transaction to trigger smart wallet creation
+    // This is a common pattern with account abstraction wallets
+    // The smart wallet will be deployed automatically
+    
+    // Note: This requires the wallet to have funds or paymaster configured
+    // For now, we'll return null and let it be created on first real transaction
+    console.log('ℹ️ Smart wallet will be created on first transaction')
     return null
   } catch (error) {
     console.error('Error triggering smart wallet creation:', error)
@@ -50,10 +68,7 @@ export async function triggerSmartWalletCreation(waapWallet: WaaPWallet): Promis
 
 /**
  * Waits for smart wallet to appear in the wallets list.
- * 
- * Note: With WaaP + ZeroDev architecture, the smart wallet is managed by
- * ZeroDevSmartWalletProvider, not in the WaaP wallets list.
- * This function is kept for backwards compatibility but may not be needed.
+ * Polls the wallets array until smart wallet is detected.
  * 
  * @param wallets - Current wallets array
  * @param checkInterval - How often to check (ms)
@@ -61,27 +76,36 @@ export async function triggerSmartWalletCreation(waapWallet: WaaPWallet): Promis
  * @returns Promise that resolves when smart wallet is found, or rejects on timeout
  */
 export function waitForSmartWallet(
-  wallets: WaaPWallet[],
+  wallets: ConnectedWallet[],
   checkInterval: number = 1000,
   maxWaitTime: number = 30000
-): Promise<WaaPWallet> {
+): Promise<ConnectedWallet> {
   return new Promise((resolve, reject) => {
     const startTime = Date.now()
     
     const check = () => {
-      // With WaaP, the wallet list contains the WaaP EOA wallet
-      // Smart wallet is managed separately by ZeroDev
-      const waapWallet = wallets.find(w => w.walletClientType === 'waap')
+      // Filter for Privy wallets
+      const privyWallets = wallets.filter(w => w.walletClientType === 'privy')
       
-      if (waapWallet && waapWallet.connected) {
-        console.log('✅ WaaP wallet detected (smart wallet managed by ZeroDev):', waapWallet.address)
-        resolve(waapWallet)
+      // Find smart wallet (not the embedded wallet with 0x1f93 prefix)
+      const embeddedWallet = privyWallets.find(w => 
+        w.address?.toLowerCase().startsWith('0x1f93')
+      )
+      
+      const smartWallet = privyWallets.find(w => 
+        w.address?.toLowerCase() !== embeddedWallet?.address?.toLowerCase() &&
+        !w.address?.toLowerCase().startsWith('0x1f93')
+      )
+      
+      if (smartWallet) {
+        console.log('✅ Smart wallet detected after waiting:', smartWallet.address)
+        resolve(smartWallet)
         return
       }
       
       const elapsed = Date.now() - startTime
       if (elapsed >= maxWaitTime) {
-        reject(new Error('Timeout waiting for WaaP wallet'))
+        reject(new Error('Timeout waiting for smart wallet creation'))
         return
       }
       
@@ -93,3 +117,19 @@ export function waitForSmartWallet(
     check()
   })
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -13,7 +13,7 @@ import {
   Loader,
   X
 } from 'lucide-react'
-import { useWaaP, useWaaPWallets } from '@/lib/contexts/WaaPProvider'
+import { usePrivy, useWallets } from '@privy-io/react-auth'
 import { GlassCard } from '@/components/ui/GlassCard'
 import { CTAButton } from '@/components/ui/CTAButton'
 import { useOnboardingStore, isValidCeloAddress } from '@/lib/onboarding-store'
@@ -40,8 +40,8 @@ interface StepConnectProps {
 }
 
 export function StepConnect({ onNext, onBack }: StepConnectProps) {
-  const { ready, authenticated, user, login } = useWaaP()
-  const { wallets } = useWaaPWallets()
+  const { ready, authenticated, user, login } = usePrivy()
+  const { wallets } = useWallets()
   const { data, updateData } = useOnboardingStore()
   const [isConnecting, setIsConnecting] = useState(false)
 
@@ -90,8 +90,8 @@ export function StepConnect({ onNext, onBack }: StepConnectProps) {
       const emailToStore = privyEmail || formEmail
       const celoChain = celoMainnet
       
-      // Determine wallet type based on whether it's external or WaaP embedded
-      const externalWallet = wallets.find(w => w.walletClientType === 'external')
+      // Determine wallet type based on whether it's external or embedded
+      const externalWallet = wallets.find(w => w.walletClientType !== 'privy')
       const walletType = externalWallet ? 'external' : 'embedded'
       
       console.log('📝 StepConnect - Storing EOA address:', {
@@ -157,7 +157,7 @@ export function StepConnect({ onNext, onBack }: StepConnectProps) {
       formEmail: formData.email
     })
     
-    // Update store with email (from WaaP or form input)
+    // Update store with email (from Privy or form input)
     const emailToSave = privyEmail || formData.email
     if (emailToSave && emailToSave !== data.email) {
       updateData({ email: emailToSave })
@@ -166,16 +166,15 @@ export function StepConnect({ onNext, onBack }: StepConnectProps) {
     onNext()
   }
 
-  // Get user email - prioritize WaaP email, then form input
+  // Get user email - prioritize Privy email, then form input
   const privyEmail = user?.email?.address || user?.google?.email
   const formEmail = watchedEmail || ''
   const finalEmail = privyEmail || formEmail
   const hasEmail = !!finalEmail && finalEmail.includes('@')
   
-  // Allow clicking "Continuar" when tenemos email + wallet,
-  // y dejamos que react-hook-form bloquee el submit si faltan términos/privacidad.
-  // Smart wallet will be created by ZeroDev.
-  const canProceed = authenticated && eoaAddress && isValidCeloAddress(eoaAddress) && hasEmail
+  // Allow proceeding if we have EOA address, email, and terms accepted
+  // Smart wallet will be created by ZeroDev
+  const canProceed = authenticated && eoaAddress && isValid && isValidCeloAddress(eoaAddress) && hasEmail
 
 
   // Debug logs
@@ -290,17 +289,17 @@ export function StepConnect({ onNext, onBack }: StepConnectProps) {
                     Correo Electrónico *
                   </label>
                   {privyEmail ? (
-                    // Show email from WaaP (read-only)
+                    // Show email from Privy (read-only)
                     <div>
                       <p className="text-sm text-muted-foreground">
                         {privyEmail}
                       </p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Email verificado por WaaP
+                        Email verificado por Privy
                       </p>
                     </div>
                   ) : (
-                    // Show input field if no email from WaaP
+                    // Show input field if no email from Privy
                     <div>
                       <input
                         {...register('email')}

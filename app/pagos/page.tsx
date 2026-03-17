@@ -28,13 +28,14 @@ import { motion } from 'framer-motion'
 import dynamic from 'next/dynamic'
 import { QRCodeSVG } from 'qrcode.react'
 import { useState, useEffect, useCallback } from 'react'
-import { useWaaP, useWaaPWallets } from '@/lib/contexts/WaaPProvider'
-import { sendCELOPayment, sendStablecoinPayment, type PaymentParams } from '@/lib/payments'
+import { usePrivy } from '@privy-io/react-auth'
+import { useSmartAccount } from '@/lib/contexts/ZeroDevSmartWalletProvider'
+import { useWallets } from '@privy-io/react-auth'
+import { sendPaymentWithKernel, type PaymentParams } from '@/lib/payments'
 import { getCeloExplorerUrl } from '@/lib/celo'
 import { getAllTokenBalances, type TokenBalance } from '@/lib/balances'
 import { motusNameService } from '@/lib/motus-name-service'
 import type { Address } from 'viem'
-import { getPrimaryWallet } from '@/lib/wallet-utils'
 
 const paymentSteps = [
   {
@@ -123,10 +124,9 @@ const QRScanner = dynamic(
 )
 
 export default function PagosPage() {
-  const { authenticated, user, ready } = useWaaP()
-  const { wallets } = useWaaPWallets()
-  const primaryWallet = getPrimaryWallet(wallets || [])
-  const walletAddress = primaryWallet?.address || null
+  const { authenticated, user, ready } = usePrivy()
+  const { wallets } = useWallets()
+  const { smartAccountAddress, kernelClient, isInitializing } = useSmartAccount()
   const [paymentPreference, setPaymentPreference] = useState<PaymentPreferenceData | null>(null)
   const [isLoadingPreference, setIsLoadingPreference] = useState(false)
   const [isSavingPreference, setIsSavingPreference] = useState(false)
@@ -251,14 +251,14 @@ export default function PagosPage() {
   // Load user's .motus name for receive section
   useEffect(() => {
     const loadUserMotusName = async () => {
-      if (!walletAddress) {
+      if (!smartAccountAddress) {
         setUserMotusName(null)
         return
       }
       
       setIsLoadingUserMotusName(true)
       try {
-        const name = await motusNameService.reverseLookup(walletAddress as Address)
+        const name = await motusNameService.reverseLookup(smartAccountAddress as Address)
         setUserMotusName(name ? name + '.motus' : null)
       } catch (err) {
         console.error('Error loading user motus name:', err)
@@ -269,7 +269,7 @@ export default function PagosPage() {
     }
     
     loadUserMotusName()
-  }, [walletAddress])
+  }, [smartAccountAddress])
 
   // Lista de tokens disponibles con información
   const availableTokens = [
@@ -310,8 +310,10 @@ export default function PagosPage() {
       return
     }
 
-    if (!primaryWallet || !walletAddress) {
-      setSendError('Wallet no disponible. Asegúrate de haber iniciado sesión con WaaP.')
+    if (!kernelClient) {
+      setSendError(isInitializing 
+        ? 'La smart wallet se está inicializando. Por favor espera...'
+        : 'Smart wallet no disponible. Asegúrate de estar conectado.')
       return
     }
 
@@ -340,7 +342,7 @@ export default function PagosPage() {
 
     try {
       const params: PaymentParams = {
-        from: walletAddress as `0x${string}`,
+        from: smartAccountAddress || '0x0' as `0x${string}`,
         to: targetAddress as `0x${string}`,
         amount: sendAmount,
         currency: selectedToken,
@@ -353,10 +355,7 @@ export default function PagosPage() {
         token: selectedToken
       })
 
-      const isNative = selectedToken === 'CELO'
-      const result = isNative
-        ? await sendCELOPayment(primaryWallet, params, wallets)
-        : await sendStablecoinPayment(primaryWallet, params)
+      const result = await sendPaymentWithKernel(kernelClient, params)
 
       if (result.success && result.transactionHash) {
         setSendSuccess({
@@ -382,7 +381,7 @@ export default function PagosPage() {
   // Load token balances
   useEffect(() => {
     const loadBalances = async () => {
-      if (!authenticated || !walletAddress || !ready) {
+      if (!authenticated || !smartAccountAddress || !ready) {
         setTokenBalances([])
         return
       }
@@ -391,7 +390,7 @@ export default function PagosPage() {
       try {
         const enabledTokensArray = Array.from(enabledTokens)
         const balances = await getAllTokenBalances(
-          walletAddress as `0x${string}`,
+          smartAccountAddress as `0x${string}`,
           enabledTokensArray
         )
         setTokenBalances(balances)
@@ -408,24 +407,24 @@ export default function PagosPage() {
     // Refresh balances every 30 seconds
     const interval = setInterval(loadBalances, 30000)
     return () => clearInterval(interval)
-  }, [authenticated, walletAddress, ready, enabledTokens])
+  }, [authenticated, smartAccountAddress, ready, enabledTokens])
 
   // Refresh balances after successful payment
   useEffect(() => {
     if (sendSuccess) {
       // Reload balances after a short delay to allow blockchain to update
       setTimeout(async () => {
-        if (walletAddress) {
+        if (smartAccountAddress) {
           const enabledTokensArray = Array.from(enabledTokens)
           const balances = await getAllTokenBalances(
-            walletAddress as `0x${string}`,
+            smartAccountAddress as `0x${string}`,
             enabledTokensArray
           )
           setTokenBalances(balances)
         }
       }, 3000)
     }
-  }, [sendSuccess, walletAddress, enabledTokens])
+  }, [sendSuccess, smartAccountAddress, enabledTokens])
 
   // Configuración de proveedores con flags de habilitación desde env vars
   const providers: ProviderConfig[] = [
@@ -524,7 +523,7 @@ export default function PagosPage() {
 
     switch (paymentPreference.defaultDestination) {
       case 'own_wallet':
-        return walletAddress
+        return smartAccountAddress || userData?.smartWalletAddress
       case 'matched_psm':
         return paymentPreference.matchedPSM?.smartWalletAddress
       case 'dao_treasury':
@@ -758,7 +757,7 @@ export default function PagosPage() {
           </motion.div>
 
           {/* Wallet Balances Section */}
-          {authenticated && walletAddress && (
+          {authenticated && smartAccountAddress && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -779,12 +778,12 @@ export default function PagosPage() {
                   <div className="flex items-center space-x-2">
                     <button
                       onClick={async () => {
-                        if (!walletAddress) return
+                        if (!smartAccountAddress) return
                         setIsLoadingBalances(true)
                         try {
                           const enabledTokensArray = Array.from(enabledTokens)
                           const balances = await getAllTokenBalances(
-                            walletAddress as `0x${string}`,
+                            smartAccountAddress as `0x${string}`,
                             enabledTokensArray
                           )
                           setTokenBalances(balances)
@@ -794,7 +793,7 @@ export default function PagosPage() {
                           setIsLoadingBalances(false)
                         }
                       }}
-                      disabled={isLoadingBalances || !walletAddress}
+                      disabled={isLoadingBalances || !smartAccountAddress}
                       className="p-2 hover:bg-white/10 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       title="Refrescar balances"
                     >
@@ -1004,17 +1003,17 @@ export default function PagosPage() {
                   </div>
                 )}
 
-                {walletAddress && (
+                {smartAccountAddress && (
                   <div className="mt-6 pt-6 border-t border-white/10">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Dirección de tu wallet:</p>
-                        <p className="text-xs font-mono break-all">{walletAddress}</p>
+                        <p className="text-xs text-muted-foreground mb-1">Dirección de tu smart wallet:</p>
+                        <p className="text-xs font-mono break-all">{smartAccountAddress}</p>
                       </div>
                       <button
                         onClick={async () => {
                           try {
-                            await navigator.clipboard.writeText(walletAddress)
+                            await navigator.clipboard.writeText(smartAccountAddress)
                             alert('Dirección copiada al portapapeles')
                           } catch (err) {
                             console.error('Error copiando:', err)
@@ -1392,7 +1391,7 @@ export default function PagosPage() {
                         size="lg"
                         className="w-full"
                         onClick={handleSendPayment}
-                        disabled={isSending || !resolvedAddress || !sendAmount || isResolvingName}
+                        disabled={isSending || !kernelClient || isInitializing || !resolvedAddress || !sendAmount || isResolvingName}
                       >
                         {isSending ? (
                           <>
@@ -1480,14 +1479,14 @@ export default function PagosPage() {
 
                       <div>
                         <label className="block text-sm font-medium mb-1">
-                          Tu dirección de wallet
+                          Tu dirección de smart wallet
                         </label>
                         <div className="rounded-xl border border-mauve-500/40 bg-background/60 px-3 py-2 text-sm font-mono break-all">
-                          {walletAddress || 'Wallet no disponible aún'}
+                          {smartAccountAddress || userData?.smartWalletAddress || 'Smart wallet no disponible aún'}
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground">
                           Esta es la dirección que puedes compartir para recibir pagos. Las comisiones de gas se
-                          gestionan según la configuración de tu WaaP wallet.
+                          cubren mediante el paymaster (gasless).
                         </p>
                       </div>
 
@@ -1496,7 +1495,7 @@ export default function PagosPage() {
                           size="sm"
                           variant="secondary"
                           onClick={async () => {
-                            const addr = walletAddress
+                            const addr = smartAccountAddress || userData?.smartWalletAddress
                             if (!addr) {
                               alert('No hay una smart wallet disponible para copiar.')
                               return
@@ -1528,7 +1527,7 @@ export default function PagosPage() {
 
                     <div className="space-y-4">
                       <div className="p-4 rounded-xl border border-white/10 bg-white/5 flex flex-col items-center justify-center min-h-[220px]">
-                        {walletAddress ? (
+                        {smartAccountAddress || userData?.smartWalletAddress ? (
                           <>
                             {userMotusName && (
                               <div className="mb-3 px-3 py-1 bg-mauve-500/20 rounded-full">
@@ -1536,7 +1535,7 @@ export default function PagosPage() {
                               </div>
                             )}
                             <QRCodeSVG
-                              value={walletAddress || ''}
+                              value={smartAccountAddress || userData?.smartWalletAddress || ''}
                               size={180}
                               level="H"
                               includeMargin
@@ -1699,14 +1698,14 @@ export default function PagosPage() {
                           <div>
                             <h3 className="font-semibold text-lg mb-1">Mi Wallet</h3>
                             <p className="text-sm text-muted-foreground mb-2">
-                              Los fondos irán a tu propia wallet WaaP
+                              Los fondos irán a tu propia smart wallet
                             </p>
-                            {walletAddress ? (
+                            {smartAccountAddress || userData?.smartWalletAddress ? (
                               <p className="text-xs font-mono text-muted-foreground break-all">
-                                {walletAddress.slice(0, 10)}...{walletAddress.slice(-8)}
+                                {(smartAccountAddress || userData?.smartWalletAddress)?.slice(0, 10)}...{(smartAccountAddress || userData?.smartWalletAddress)?.slice(-8)}
                               </p>
                             ) : (
-                              <p className="text-xs text-yellow-500">Wallet no disponible aún</p>
+                              <p className="text-xs text-yellow-500">Smart wallet no disponible aún</p>
                             )}
                           </div>
                         </div>

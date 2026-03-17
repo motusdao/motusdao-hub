@@ -9,7 +9,7 @@ import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { useUIStore } from '@/lib/store'
 import { marked } from 'marked'
-import { useWaaP } from '@/lib/contexts/WaaPProvider'
+import { usePrivy } from '@privy-io/react-auth'
 
 interface Message {
   id: string
@@ -44,7 +44,7 @@ const renderMarkdown = (content: string): string => {
 
 export default function MotusAIPage() {
   const { role } = useUIStore()
-  const { user, authenticated, ready } = useWaaP()
+  const { user, authenticated, ready } = usePrivy()
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',

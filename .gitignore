@@ -35,8 +35,6 @@ yarn-error.log*
 
 # vercel
 .vercel
-.env.local
-contracts/abis
 
 # typescript
 *.tsbuildinfo
